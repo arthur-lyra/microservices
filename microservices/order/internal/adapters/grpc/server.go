@@ -7,10 +7,11 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
-	"github.com/ruandg/microservices-proto/golang/order"
 	"github.com/ruandg/microservices/order/config"
 	"github.com/ruandg/microservices/order/internal/application/core/domain"
 	"github.com/ruandg/microservices/order/internal/ports"
+
+	"github.com/ruandg/microservices-proto/golang/order"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/reflection"
@@ -29,13 +30,13 @@ func (a Adapter) Create(ctx context.Context, request *order.CreateOrderRequest) 
 		})
 	}
 
-	newOrder := domain.NewOrder(int64(request.CostumerId), orderItems)
+	newOrder := domain.NewOrder(int64(request.CustomerId), orderItems)
 	result, err := a.api.PlaceOrder(newOrder)
-	code := status.Code(err)
-	if code == codes.InvalidArgument {
-		return nil, err
-	} else if err != nil {
-		return nil, status.New(codes.Internal, fmt.Sprintf("failed to order! %v ", err)).Err()
+	if err != nil {
+		if s, ok := status.FromError(err); ok {
+			return nil, s.Err()
+		}
+		return nil, status.Errorf(codes.Internal, "failed to order! %v", err)
 	}
 	return &order.CreateOrderResponse{OrderId: int32(result.ID)}, nil
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/ruandg/microservices/order/internal/application/core/domain"
+
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
@@ -12,7 +13,7 @@ type Order struct {
 	gorm.Model
 	CustomerID int64
 	Status     string
-	OrderItems []OrderItem `gorm:"foreignKey:OrderID"`
+	OrderItems []OrderItem
 }
 
 type OrderItem struct {
@@ -23,6 +24,13 @@ type OrderItem struct {
 	OrderID     uint
 }
 
+type InventoryItem struct {
+	gorm.Model
+	ProductCode string `gorm:"type:varchar(64);uniqueIndex"`
+	Name        string
+	UnitPrice   float32
+}
+
 type Adapter struct {
 	db *gorm.DB
 }
@@ -30,18 +38,18 @@ type Adapter struct {
 func NewAdapter(dataSourceUrl string) (*Adapter, error) {
 	db, openErr := gorm.Open(mysql.Open(dataSourceUrl), &gorm.Config{})
 	if openErr != nil {
-		return nil, fmt.Errorf("db connection error : %v", openErr)
+		return nil, fmt.Errorf("db connection error: %v", openErr)
 	}
-	err := db.AutoMigrate(&Order{}, &OrderItem{})
+	err := db.AutoMigrate(&Order{}, OrderItem{}, &InventoryItem{})
 	if err != nil {
-		return nil, fmt.Errorf("db migration error : %v", err)
+		return nil, fmt.Errorf("db migration error: %v", err)
 	}
 	return &Adapter{db: db}, nil
 }
 
-func (a *Adapter) Get(id string) (domain.Order, error) {
+func (a Adapter) Get(id string) (domain.Order, error) {
 	var orderEntity Order
-	res := a.db.Preload("OrderItems").First(&orderEntity, id)
+	res := a.db.First(&orderEntity, id)
 	var orderItems []domain.OrderItem
 	for _, orderItem := range orderEntity.OrderItems {
 		orderItems = append(orderItems, domain.OrderItem{
@@ -51,16 +59,16 @@ func (a *Adapter) Get(id string) (domain.Order, error) {
 		})
 	}
 	order := domain.Order{
-		ID:         int64(orderEntity.Model.ID),
+		ID:         int64(orderEntity.ID),
 		CustomerID: orderEntity.CustomerID,
 		Status:     orderEntity.Status,
 		OrderItems: orderItems,
-		CreatedAt:  orderEntity.Model.CreatedAt.UnixNano(),
+		CreatedAt:  orderEntity.CreatedAt.UnixNano(),
 	}
 	return order, res.Error
 }
 
-func (a *Adapter) Save(order *domain.Order) error {
+func (a Adapter) Save(order *domain.Order) error {
 	var orderItems []OrderItem
 	for _, orderItem := range order.OrderItems {
 		orderItems = append(orderItems, OrderItem{
@@ -76,7 +84,21 @@ func (a *Adapter) Save(order *domain.Order) error {
 	}
 	res := a.db.Create(&orderModel)
 	if res.Error == nil {
-		order.ID = int64(orderModel.Model.ID)
+		order.ID = int64(orderModel.ID)
 	}
 	return res.Error
+}
+
+func (a Adapter) FindInventoryItemByProductCode(code string) (domain.InventoryItem, error) {
+	var item InventoryItem
+	res := a.db.Table("inventory_items").Where("product_code = ?", code).First(&item)
+	if res.Error != nil {
+		return domain.InventoryItem{}, res.Error
+	}
+	return domain.InventoryItem{
+		ID:          uint(item.ID),
+		ProductCode: item.ProductCode,
+		Name:        item.Name,
+		UnitPrice:   item.UnitPrice,
+	}, nil
 }

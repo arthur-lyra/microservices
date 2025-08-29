@@ -3,19 +3,22 @@ package api
 import (
 	"github.com/ruandg/microservices/order/internal/application/core/domain"
 	"github.com/ruandg/microservices/order/internal/ports"
+
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 type Application struct {
-	db      ports.DBPort
-	payment ports.PaymentPort
+	db       ports.DBPort
+	payment  ports.PaymentPort
+	shipping ports.ShippingPort
 }
 
-func NewApplication(db ports.DBPort, payment ports.PaymentPort) *Application {
+func NewApplication(db ports.DBPort, payment ports.PaymentPort, shipping ports.ShippingPort) *Application {
 	return &Application{
-		db:      db,
-		payment: payment,
+		db:       db,
+		payment:  payment,
+		shipping: shipping,
 	}
 }
 
@@ -23,6 +26,15 @@ func (a Application) PlaceOrder(order domain.Order) (domain.Order, error) {
 	var totalQuantity int32
 	for _, orderItem := range order.OrderItems {
 		totalQuantity += orderItem.Quantity
+
+		_, err := a.db.FindInventoryItemByProductCode(orderItem.ProductCode)
+		if err != nil {
+			return domain.Order{}, status.Errorf(
+				codes.NotFound,
+				"Product with code %s not found",
+				orderItem.ProductCode,
+			)
+		}
 	}
 
 	if totalQuantity > 50 {
@@ -40,5 +52,11 @@ func (a Application) PlaceOrder(order domain.Order) (domain.Order, error) {
 	if paymentErr != nil {
 		return domain.Order{}, paymentErr
 	}
+
+	shippingErr := a.shipping.CreateShipping(order)
+	if shippingErr != nil {
+		return domain.Order{}, shippingErr
+	}
+
 	return order, nil
 }

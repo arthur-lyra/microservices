@@ -1,0 +1,32 @@
+version: '3.8'
+
+services:
+  order:
+    build: ./microservices/order
+    ports:
+      - "50051:50051"
+    depends_on:
+      - db
+
+  payment:
+    build: ./microservices/payment
+    ports:
+      - "50052:50052"
+
+  shipping:
+    build: ./microservices/shipping
+    ports:
+      - "50053:50053"
+
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: microservices
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+
+volumes:
+  db_data:
